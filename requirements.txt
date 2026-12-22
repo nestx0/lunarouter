@@ -1,0 +1,4 @@
+httpx
+python-dotenv
+
+# Si, para 2 cosas necesito un requirements
