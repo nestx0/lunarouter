@@ -1,7 +1,7 @@
 from collections import deque
 
 from src.dataObjects.message import Message, Role
-from src.exceptions.contextexcedeed import ContextWindowExcedeed
+from src.exceptions.contextexcedeed import ContextWindowExcedeed # Este componente existe?
 
 
 # Quizas cambiar characters por tokens usados
