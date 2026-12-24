@@ -6,7 +6,7 @@ from src.exceptions.ownexceptions import ContextWindowExceededError
 
 # Quizas cambiar characters por tokens usados
 class ConversationHistory:
-    def __init__(self, max_tam: int = 3, max_chars: int = 5000) -> None:
+    def __init__(self, max_tam: int = 50, max_chars: int = 100000) -> None:
         self.MAX_TAM = max_tam
         self.MAX_CHARS = max_chars
         self._messages: deque[Message] = deque()
@@ -36,4 +36,5 @@ class ConversationHistory:
         return list(self._messages)
 
     def clear(self) -> None:
+        self._current_chars = 0
         self._messages = deque()

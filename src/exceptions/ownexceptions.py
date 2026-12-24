@@ -63,3 +63,8 @@ class ResponseError(LunaError):
 class ProviderUnavailableError(LunaError):
     default_message = "Provider not responding"
     default_code = 8
+
+
+class NoMoreProvidersError(LunaError):
+    default_message = "No providers available remaining..."
+    default_code = 9
