@@ -4,7 +4,15 @@ import httpx
 from dotenv import load_dotenv
 
 from src.dataObjects.message import Message, Role, ToolCall
-from src.exceptions.ownexceptions import BadRequestError, TokenLimitReached
+from src.exceptions.ownexceptions import (
+    AuthError,
+    BadRequestError,
+    ContextWindowExceededError,
+    ProviderUnavailableError,
+    ResponseError,
+    TimeoutException,
+    TokenLimitReached,
+)
 from src.providers.baseprovider import BaseLLMProvider
 
 load_dotenv()
@@ -32,16 +40,20 @@ class GeminiHydrogenProvider(BaseLLMProvider):
     """
 
     URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-    API_KEY = os.getenv("GEMINI_KEY")
 
-    def __init__(self) -> None:
+    def __init__(
+        self, temperature: float = 0.3, max_output_tokens: int = 16384
+    ) -> None:
+        self.API_KEY = os.getenv("GEMINI_KEY")
+        if not self.API_KEY:
+            raise AuthError("Error con la API de Gemini")
         self.payload = {
             "model": "gemini-4-hydrogen",
             "input": None,
             "system_instruction": "Habla como un gitano",  # Modificar mas tarde
             "generation_config": {  # Modificar más tarde
-                "temperature": 0.4,
-                "max_output_tokens": 1024,
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
             },
         }
         self.headers = {
@@ -148,10 +160,46 @@ class GeminiHydrogenProvider(BaseLLMProvider):
         payload = {**self.payload, "input": steps}
 
         async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(self.URL, headers=self.headers, json=payload)
-            if response.is_error:
-                print("Detalle del error de Google:", response.text)
-            response.raise_for_status()
+            try:
+                response = await client.post(
+                    self.URL, headers=self.headers, json=payload
+                )
+            except httpx.TimeoutException as exc:
+                raise TimeoutException("Timeout esperando respuesta de Gemini") from exc
+            except httpx.RequestError as exc:
+                raise ProviderUnavailableError(
+                    "Error de red contactando a Gemini"
+                ) from exc
+
+        if response.is_error:
+            print("Detalle del error de Gemini", response.text)
+            status = response.status_code
+
+            if status == 400:
+                body = response.text.lower()
+                if any(
+                    k in body
+                    for k in ("context length", "maximum context", "too many tokens")
+                ):
+                    raise ContextWindowExceededError(response.text)
+                raise BadRequestError(response.text)
+
+            if status in (401, 403):
+                raise AuthError(f"Error de autenticación ({status}): {response.text}")
+
+            # 402 (cuota/crédito gratis agotado), 404 (modelo retirado), 429 (rate limit) y 5xx
+            if status in (402, 404, 429) or status >= 500:
+                raise ProviderUnavailableError(
+                    f"Proveedor no disponible ({status}): {response.text}"
+                )
+
+            raise BadRequestError(f"Error HTTP {status}: {response.text}")
+
+        try:
             data = response.json()
+        except ValueError as exc:
+            raise ResponseError(
+                f"Respuesta no es JSON válido de Gemini: {response.text}"
+            ) from exc
 
         return self._json_to_message(data)

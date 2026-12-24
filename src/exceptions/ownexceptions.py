@@ -34,3 +34,32 @@ class ContextWindowExceededError(LunaError):
 class TokenLimitReached(LunaError):
     default_message = "Not enough tokens to complete the message"
     default_code = 3
+
+
+class AuthError(LunaError):  # Error para cuando la key no funciona
+    default_message = "API KEY NOT FOUND"
+    default_code = 4
+
+
+# Error para cuando se le mandan formatos incompatibles al modelo
+class UnsupportedFormatError(LunaError):
+    default_message = "Found incompatible file formats"
+    default_code = 5
+
+
+# Error para cuando no hay respuesta del servidor
+class TimeoutException(LunaError):
+    default_message = "Remote server isn't available"
+    default_code = 6
+
+
+# Error para cuando no hay respuesta o no se sabe por qué terminó
+class ResponseError(LunaError):
+    default_message = "The model couldn't get an answer or unexpected finish reason"
+    default_code = 7
+
+
+# Para cuando haya un error 503
+class ProviderUnavailableError(LunaError):
+    default_message = "Provider not responding"
+    default_code = 8
