@@ -3,6 +3,7 @@ import os
 import httpx
 from dotenv import load_dotenv
 
+from dataObjects.tools import Tool
 from src.dataObjects.message import Message, Role, ToolCall
 from src.exceptions.ownexceptions import (
     AuthError,
@@ -61,6 +62,17 @@ class GeminiProvider(BaseLLMProvider):
             "x-goog-api-key": self.API_KEY,
         }
         self.name = "Gemini Helium"
+
+    def _format_tools(self, tools: list[Tool]) -> list[dict]:
+        return [
+            {
+                "type": "function",
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.parameters,
+            }
+            for t in tools
+        ]
 
     def _message_to_steps(self, message: Message) -> list[dict]:
         steps: list[dict] = []
@@ -159,6 +171,8 @@ class GeminiProvider(BaseLLMProvider):
             steps.extend(self._message_to_steps(m))
 
         payload = {**self.payload, "input": steps}
+        if tools:
+            payload["tools"] = self._format_tools(tools)
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             try:
