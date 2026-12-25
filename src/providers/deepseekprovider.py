@@ -123,7 +123,12 @@ class DeepSeekProvider(BaseLLMProvider):
 
         payload = {**self.payload, "messages": history}
         if tools:
-            payload["tools"] = tools
+            raise BadRequestError(
+                "DeepSeek web search cannot be combined with function tools."
+            )
+        payload["tools"] = [
+            {"type": "deepseek_web_search", "name": "deepseek_web_search"}
+        ]
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             try:

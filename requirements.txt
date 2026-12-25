@@ -1,4 +1,5 @@
 httpx
 python-dotenv
+ddgs
 
-# Si, para 2 cosas necesito un requirements
+# Si, para 3 cosas necesito un requirements
