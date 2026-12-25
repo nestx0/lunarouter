@@ -13,13 +13,10 @@ load_dotenv()
 # Si el status es incomplete, entonces significa que se ha quedado sin tokens para
 # la request, mirar si es el mismo error que un rate limit o que se acaban los tokens del dia
 
-GEMINI_ROLE_MAP = {
-    Role.USER: "user",
-    Role.ASSISTANT: "model",
-}
+SYSTEM_INSTRUCTION = ""  # Nada por ahora
 
 
-class GeminiHydrogenProvider(BaseLLMProvider):
+class GeminiProvider(BaseLLMProvider):
     """
     Clase para encapsular las llamadas a Gemini, su método generate acepta una lista
     de mensajes si necesitamos el historial (que hay que usarlo por si se usa un modelo)
@@ -34,11 +31,19 @@ class GeminiHydrogenProvider(BaseLLMProvider):
     URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
     API_KEY = os.getenv("GEMINI_KEY")
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        temperature: float = 0.3,
+        max_output_tokens: int = 16384,
+        sys_inst: str = SYSTEM_INSTRUCTION,
+    ) -> None:
+        self.API_KEY = os.getenv("GEMINI_KEY")
+        if not self.API_KEY:
+            raise AuthError("Error con la API de Gemini")
         self.payload = {
-            "model": "gemini-4-hydrogen",
+            "model": "gemini-helium",
             "input": None,
-            "system_instruction": "Habla como un gitano",  # Modificar mas tarde
+            "system_instruction": sys_inst,  # Modificar mas tarde
             "generation_config": {  # Modificar más tarde
                 "temperature": 0.4,
                 "max_output_tokens": 1024,
@@ -48,6 +53,7 @@ class GeminiHydrogenProvider(BaseLLMProvider):
             "Content-Type": "application/json",
             "x-goog-api-key": self.API_KEY,
         }
+        self.name = "Gemini Helium"
 
     def _message_to_steps(self, message: Message) -> list[dict]:
         steps: list[dict] = []
@@ -107,7 +113,7 @@ class GeminiHydrogenProvider(BaseLLMProvider):
     def _json_to_message(self, data: dict) -> Message:
         status = data.get("status")
         if status not in ("completed", "requires_action", "incomplete"):
-            raise BadRequestError(
+            raise ResponseError(
                 f"API call was not done correctly (status={status}): {data}"
             )
 
@@ -140,7 +146,7 @@ class GeminiHydrogenProvider(BaseLLMProvider):
             tool_calls=tool_calls,
         )
 
-    async def generate(self, messages: list[Message], tools) -> Message:
+    async def generate(self, messages: list[Message], tools=None) -> Message:
         steps: list[dict] = []
         for m in messages:
             steps.extend(self._message_to_steps(m))

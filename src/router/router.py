@@ -1,0 +1,177 @@
+import asyncio
+import time
+
+from src.dataObjects.listmanager import ListManager
+from src.dataObjects.message import Message, Role
+from src.exceptions.ownexceptions import (
+    AuthError,
+    BadRequestError,
+    ContextWindowExceededError,
+    LunaError,
+    NoMoreProvidersError,
+    ProviderUnavailableError,
+    ResponseError,
+    TimeoutException,
+    TokenLimitReached,
+    UnsupportedFormatError,
+)
+from src.providers.baseprovider import BaseLLMProvider
+
+ROUTER_SYSTEM_PROMPT = (
+    "Clasifica la petición del usuario según su dificultad. "
+    "Responde únicamente con 'SIMPLE' (preguntas directas, resúmenes cortos, "
+    "tareas mecánicas) o 'COMPLEX' (razonamiento profundo, código complejo, "
+    "análisis largo). No añadas explicaciones."
+)
+
+
+class LLMRouter(BaseLLMProvider):
+    """
+    Actúa como un proveedor más, pero por debajo elige qué modelos probar
+    y salta al siguiente si alguno falla.
+    """
+
+    def __init__(self, max_retries: int = 1, cooldown: int = 20) -> None:
+        self.max_retries = max_retries
+        self.cooldown = cooldown
+        self._cooldowns: dict[BaseLLMProvider, float] = {}
+
+    def _is_in_cooldown(self, provider: BaseLLMProvider) -> bool:
+        return time.monotonic() < self._cooldowns.get(provider, 0.0)
+
+    def _mark_cooldown(self, provider: BaseLLMProvider) -> None:
+        self._cooldowns[provider] = time.monotonic() + self.cooldown
+
+    def _analyze_attachments(self, messages: list[Message]) -> tuple[bool, bool]:
+        """Devuelve (tiene_imagen, tiene_audio_o_pdf)."""
+        has_image = False
+        has_audio_or_pdf = False
+
+        for m in messages:
+            for a in m.attachments:
+                mime = a.mime_type.lower()
+                if (
+                    a.type in ("audio", "file")
+                    or mime.startswith("audio/")
+                    or mime == "application/pdf"
+                ):
+                    has_audio_or_pdf = True
+                else:
+                    has_image = True
+
+        return has_image, has_audio_or_pdf
+
+    async def _is_complex(self, messages: list[Message]) -> bool:
+        if len(messages) > 12:
+            return True
+
+        # Cogemos solo el último mensaje del usuario para clasificarlo
+        last_user_text = next(
+            (
+                m.content
+                for m in reversed(messages)
+                if m.role == Role.USER and m.content
+            ),
+            "",
+        )
+        if not last_user_text or self._is_in_cooldown(ListManager.router):
+            return False
+
+        prompt = [
+            Message(role=Role.SYSTEM, content=ROUTER_SYSTEM_PROMPT),
+            Message(role=Role.USER, content=last_user_text),
+        ]
+
+        try:
+            verdict = await ListManager.router.generate(prompt)
+            return "COMPLEX" in verdict.content.strip().upper()
+        except LunaError:
+            self._mark_cooldown(ListManager.router)
+            return False
+
+    def _select_providers(
+        self, is_complex: bool, has_image: bool, has_audio_or_pdf: bool
+    ) -> list[BaseLLMProvider]:
+        if has_audio_or_pdf:
+            print("Seleccionando Gemini...")
+            return [ListManager.gemini]
+
+        if has_image:
+            if is_complex:
+                print("Seleccionando orden de tarea compleja multimodal")
+                return ListManager.getMultimodalComplexList()
+            print("Seleccionando orden de tarea simple multimodal")
+            return ListManager.getMultimodalSimpleList()
+
+        if is_complex:
+            print("Seleccionando orden de tarea compleja")
+            return ListManager.getComplexList()
+        print("Seleccionando orden de tarea simple")
+        return ListManager.getSimpleList()
+
+    async def _call_with_fallback(
+        self,
+        providers: list[BaseLLMProvider],
+        messages: list[Message],
+        tools=None,
+    ) -> Message:
+        last_error: LunaError | None = None
+
+        for provider in providers:
+            print(f"Usando {provider.name}")
+            if self._is_in_cooldown(provider):
+                print(f"{provider.name} esta en cooldown")
+                continue
+
+            for attempt in range(self.max_retries + 1):
+                try:
+                    return await provider.generate(messages, tools)
+
+                except (TimeoutException, ProviderUnavailableError) as exc:
+                    last_error = exc
+                    if attempt < self.max_retries:
+                        print("Hubo un error, reintentando")
+                        await asyncio.sleep(1)
+                        continue
+                    print(f"Poniendo a {provider.name} en cooldown...")
+                    self._mark_cooldown(provider)
+                    break
+
+                except AuthError as exc:
+                    last_error = exc
+                    print(f"Poniendo a {provider.name} en cooldown...")
+                    self._mark_cooldown(provider)
+                    break
+
+                except (
+                    ResponseError,
+                    UnsupportedFormatError,
+                    ContextWindowExceededError,
+                ) as exc:
+                    last_error = exc
+                    break
+
+                except (BadRequestError, TokenLimitReached):
+                    raise
+
+                except LunaError as exc:
+                    last_error = exc
+                    break
+
+        if last_error is None:
+            raise NoMoreProvidersError("Todos los proveedores están en cooldown.")
+        raise NoMoreProvidersError(
+            f"Ningún proveedor pudo responder. Último error: {last_error}"
+        ) from last_error
+
+    async def generate(self, messages: list[Message], tools=None) -> Message:
+        has_image, has_audio_or_pdf = self._analyze_attachments(messages)
+
+        if has_audio_or_pdf:
+            print("Se han detectado audios o pdfs")
+            providers = self._select_providers(False, has_image, True)
+        else:
+            is_complex = await self._is_complex(messages)
+            providers = self._select_providers(is_complex, has_image, False)
+
+        return await self._call_with_fallback(providers, messages, tools)

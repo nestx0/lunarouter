@@ -100,6 +100,8 @@ class OpenAIProvider(BaseLLMProvider):
         self.max_completion_tokens = max_completion_tokens
         self.reasoning_effort = reasoning_effort
 
+        self.name = self.model.name
+
     def _attachment_to_part(self, attachment: Attachment) -> dict[str, Any]:
         mime = attachment.mime_type.lower()
 
