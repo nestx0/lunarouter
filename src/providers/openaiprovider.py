@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from dataObjects.tools import Tool
 from src.dataObjects.message import Attachment, Message, Role, ToolCall
 from src.exceptions.ownexceptions import (
     AuthError,
@@ -101,6 +102,19 @@ class OpenAIProvider(BaseLLMProvider):
         self.reasoning_effort = reasoning_effort
 
         self.name = self.model.name
+
+    def _format_tools(self, tools: list[Tool]):
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                },
+            }
+            for t in tools
+        ]
 
     def _attachment_to_part(self, attachment: Attachment) -> dict[str, Any]:
         mime = attachment.mime_type.lower()
@@ -265,13 +279,14 @@ class OpenAIProvider(BaseLLMProvider):
             "max_completion_tokens": self.max_completion_tokens,
         }
 
+        if tools:
+            payload["tools"] = self._format_tools(tools)
+
         # Solo añadimos opcionales si tienen valor (SambaNova rechaza campos desconocidos/inválidos con 400)
         if self.temperature is not None:
             payload["temperature"] = self.temperature
         if self.reasoning_effort is not None:
             payload["reasoning_effort"] = self.reasoning_effort
-        if tools:
-            payload["tools"] = tools
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             try:

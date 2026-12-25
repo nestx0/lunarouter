@@ -1,7 +1,9 @@
 from collections import deque
 
 from src.dataObjects.message import Message, Role
-from src.exceptions.contextexcedeed import ContextWindowExcedeed # Este componente existe?
+from src.exceptions.ownexceptions import (
+    ContextWindowExceededError,  # Este componente existe?
+)
 
 
 # Quizas cambiar characters por tokens usados
@@ -14,7 +16,7 @@ class ConversationHistory:
 
     def addMessage(self, txt: Message):
         if txt.char_count > self.MAX_CHARS:
-            raise ContextWindowExcedeed
+            raise ContextWindowExceededError
 
         while len(self._messages) >= self.MAX_TAM or (
             self._current_chars + txt.char_count > self.MAX_CHARS

@@ -1,7 +1,11 @@
 .env
 pyproject.toml
 uv.lock
+<<<<<<< Updated upstream
 __pycache__/*
 src/__pycache__/*
 
 *.pyc
+=======
+__pycache__/
+>>>>>>> Stashed changes
