@@ -1,9 +1,14 @@
 import asyncio
+import base64
+import mimetypes
+from pathlib import Path
 
 from src.dataObjects.listmanager import ListManager
 from src.dataObjects.message import Message, Role
 from src.exceptions.ownexceptions import LunaError, NoMoreProvidersError
 from src.router.router import LLMRouter
+
+IMAGE_PATH = Path("/path/to/your/image.jpg")
 
 
 def provider_name(provider) -> str:
