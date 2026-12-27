@@ -139,7 +139,7 @@ class LLMRouter(BaseLLMProvider):
                     last_error = exc
                     if attempt < self.max_retries:
                         print(f"[ROUTER] Hubo un error, reintentando. Error: {exc}")
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(30)
                         continue
                     print(f"Poniendo a {provider.name} en cooldown...")
                     self._mark_cooldown(provider)

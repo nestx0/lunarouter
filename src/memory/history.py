@@ -8,7 +8,7 @@ from src.exceptions.ownexceptions import (
 
 # Quizas cambiar characters por tokens usados
 class ConversationHistory:
-    def __init__(self, max_tam: int = 100, max_chars: int = 500000) -> None:
+    def __init__(self, max_tam: int = 100, max_chars: int = 16000) -> None:
         self.MAX_TAM = max_tam
         self.MAX_CHARS = max_chars
         self._messages: deque[Message] = deque()

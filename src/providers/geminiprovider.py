@@ -74,15 +74,25 @@ class GeminiProvider(BaseLLMProvider):
             for t in tools
         ]
 
-    def _message_to_steps(self, message: Message) -> list[dict]:
+    def _message_to_steps(
+        self, message: Message, call_names: dict[str, str] | None = None
+    ) -> list[dict]:
         steps: list[dict] = []
 
         # Caso 1: Resultado de una herramienta ejecutada previamente
-        if message.tool_id is not None:
+        if message.role == Role.TOOL or message.tool_id is not None:
+            if message.tool_id is None:
+                raise BadRequestError("Un mensaje de rol TOOL requiere 'tool_id'.")
+            name = (call_names or {}).get(message.tool_id, "")
+            if not name:
+                raise BadRequestError(
+                    f"No se encontró el nombre de la función para tool_id='{message.tool_id}'."
+                )
             steps.append(
                 {
                     "type": "function_result",
                     "call_id": message.tool_id,
+                    "name": name,
                     "result": message.content,
                 }
             )
@@ -166,9 +176,12 @@ class GeminiProvider(BaseLLMProvider):
         )
 
     async def generate(self, messages: list[Message], tools=None) -> Message:
+        call_names: dict[str, str] = {
+            tc.id: tc.name for m in messages for tc in m.tool_calls
+        }
         steps: list[dict] = []
         for m in messages:
-            steps.extend(self._message_to_steps(m))
+            steps.extend(self._message_to_steps(m, call_names))
 
         payload = {**self.payload, "input": steps}
         if tools:
