@@ -68,3 +68,8 @@ class ProviderUnavailableError(LunaError):
 class NoMoreProvidersError(LunaError):
     default_message = "No providers available remaining..."
     default_code = 9
+
+
+class ToolExecutionError(LunaError):
+    default_message = "Something went wrong with a tool"
+    default_code = 10

@@ -6,8 +6,8 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
-from dataObjects.tools import Tool
 from src.dataObjects.message import Attachment, Message, Role, ToolCall
+from src.dataObjects.tools import Tool
 from src.exceptions.ownexceptions import (
     AuthError,
     BadRequestError,
@@ -313,6 +313,8 @@ class OpenAIProvider(BaseLLMProvider):
                     for k in ("context length", "maximum context", "too many tokens")
                 ):
                     raise ContextWindowExceededError(response.text)
+                if "tool_use_failed" in body or "tool call validation failed" in body:
+                    raise ResponseError(response.text)
                 raise BadRequestError(response.text)
 
             if status in (401, 403):

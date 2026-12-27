@@ -127,10 +127,18 @@ class LLMRouter(BaseLLMProvider):
                 try:
                     return await provider.generate(messages, tools)
 
-                except (TimeoutException, ProviderUnavailableError) as exc:
+                except TimeoutException as exc:
+                    last_error = exc
+                    print(
+                        f"[ROUTER] {provider.name} dio timeout ({exc}). Poniendo en cooldown..."
+                    )
+                    self._mark_cooldown(provider)
+                    break
+
+                except ProviderUnavailableError as exc:
                     last_error = exc
                     if attempt < self.max_retries:
-                        print("Hubo un error, reintentando")
+                        print(f"[ROUTER] Hubo un error, reintentando. Error: {exc}")
                         await asyncio.sleep(1)
                         continue
                     print(f"Poniendo a {provider.name} en cooldown...")
@@ -164,14 +172,23 @@ class LLMRouter(BaseLLMProvider):
             f"Ningún proveedor pudo responder. Último error: {last_error}"
         ) from last_error
 
-    async def generate(self, messages: list[Message], tools=None) -> Message:
+    async def plan(
+        self, messages: list[Message]
+    ) -> list[BaseLLMProvider]:  # Para que no se llame varias veces al seleccionador
         has_image, has_audio_or_pdf = self._analyze_attachments(messages)
-
         if has_audio_or_pdf:
             print("Se han detectado audios o pdfs")
-            providers = self._select_providers(False, has_image, True)
-        else:
-            is_complex = await self._is_complex(messages)
-            providers = self._select_providers(is_complex, has_image, False)
+            return self._select_providers(False, has_image, True)
 
+        is_complex = await self._is_complex(messages)
+        return self._select_providers(is_complex, has_image, False)
+
+    async def generate(
+        self,
+        messages: list[Message],
+        tools=None,
+        providers: list[BaseLLMProvider] | None = None,
+    ) -> Message:
+        if providers is None:
+            providers = await self.plan(messages)
         return await self._call_with_fallback(providers, messages, tools)

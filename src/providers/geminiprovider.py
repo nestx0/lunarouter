@@ -3,8 +3,8 @@ import os
 import httpx
 from dotenv import load_dotenv
 
-from dataObjects.tools import Tool
 from src.dataObjects.message import Message, Role, ToolCall
+from src.dataObjects.tools import Tool
 from src.exceptions.ownexceptions import (
     AuthError,
     BadRequestError,
@@ -174,7 +174,7 @@ class GeminiProvider(BaseLLMProvider):
         if tools:
             payload["tools"] = self._format_tools(tools)
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             try:
                 response = await client.post(
                     self.URL, headers=self.headers, json=payload

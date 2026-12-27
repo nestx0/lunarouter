@@ -21,6 +21,7 @@ load_dotenv()
 # Si el status es incomplete, entonces significa que se ha quedado sin tokens para
 # la request, mirar si es el mismo error que un rate limit o que se acaban los tokens del dia
 
+
 class DeepSeekProvider(BaseLLMProvider):
     URL = "https://api.deepseek.com/chat/completions"
     API_KEY = os.getenv("DEEPSEEK_KEY")
@@ -49,7 +50,7 @@ class DeepSeekProvider(BaseLLMProvider):
         # Si es un texto normal
         role = message.role.value
         if role not in ("system", "user", "assistant"):
-            raise BadRequestError(f"Rol de mensaje no soportado: {message.role}")
+            raise ResponseError(f"Rol de mensaje no soportado: {message.role}")
 
         content = self._build_content(message) if role == "user" else message.content
         result = {"role": role, "content": content}
@@ -74,13 +75,15 @@ class DeepSeekProvider(BaseLLMProvider):
         for attachment in message.attachments:
             if not attachment.mime_type.startswith("image/"):
                 continue  # Parece que solo acepta imagen, no se si asi funciona o no
-            parts.append({
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:{attachment.mime_type};base64,{attachment.data}"
-                },
-                # Ejemplo: "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="},
-            })  # Esto puede haber problema, denpende de como el el a.data, si es de base 64 funciona bien si es de byte original explota
+            parts.append(
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{attachment.mime_type};base64,{attachment.data}"
+                    },
+                    # Ejemplo: "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="},
+                }
+            )  # Esto puede haber problema, denpende de como el el a.data, si es de base 64 funciona bien si es de byte original explota
 
         if message.content:
             parts.append({"type": "text", "text": message.content})
@@ -94,7 +97,7 @@ class DeepSeekProvider(BaseLLMProvider):
         if reason == "length":
             raise TokenLimitReached()
         if reason not in ("stop", "tool_calls"):
-            raise BadRequestError(f"Respuesta no válida (finish_reason={reason})")
+            raise ResponseError(f"Respuesta no válida (finish_reason={reason})")
 
         msg = choice["message"]
         tool_calls = []
@@ -132,23 +135,33 @@ class DeepSeekProvider(BaseLLMProvider):
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             try:
-                response = await client.post(self.URL, headers=self.headers, json=payload)
+                response = await client.post(
+                    self.URL, headers=self.headers, json=payload
+                )
             except httpx.TimeoutException as exc:
-                raise TimeoutException("Timeout esperando respuesta de DeepSeek") from exc
+                raise TimeoutException(
+                    "Timeout esperando respuesta de DeepSeek"
+                ) from exc
             except httpx.RequestError as exc:
-                raise ProviderUnavailableError(f"Error de red contactando a DeepSeek: {exc}") from exc
+                raise ProviderUnavailableError(
+                    f"Error de red contactando a DeepSeek: {exc}"
+                ) from exc
 
         if response.is_error:
             status = response.status_code
             if status in (401, 403):
                 raise AuthError(f"Error de autenticación ({status}): {response.text}")
             if status in (402, 404, 429) or status >= 500:
-                raise ProviderUnavailableError(f"DeepSeek no disponible ({status}): {response.text}")
+                raise ProviderUnavailableError(
+                    f"DeepSeek no disponible ({status}): {response.text}"
+                )
             raise BadRequestError(f"Error HTTP {status}: {response.text}")
 
         try:
             data = response.json()
         except ValueError as exc:
-            raise ResponseError(f"DeepSeek devolvió una respuesta que no es JSON: {response.text}") from exc
+            raise ResponseError(
+                f"DeepSeek devolvió una respuesta que no es JSON: {response.text}"
+            ) from exc
 
         return self._json_to_message(data)
