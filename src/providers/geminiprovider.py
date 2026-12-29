@@ -50,6 +50,7 @@ class GeminiProvider(BaseLLMProvider):
             raise AuthError("Error con la API de Gemini")
         self.payload = {
             "model": "gemini-helium",
+            "store": False,
             "input": None,
             "system_instruction": sys_inst,  # Modificar mas tarde
             "generation_config": {  # Modificar más tarde
@@ -98,6 +99,9 @@ class GeminiProvider(BaseLLMProvider):
             )
             return steps
 
+        # Para que no se ralle si se han ejecutado herramientas antes
+        if message.role == Role.ASSISTANT and message.raw_steps:
+            return list(message.raw_steps)
         # Caso 2: Mensaje de usuario o texto del asistente
         content = []
         for a in message.attachments:
@@ -128,14 +132,13 @@ class GeminiProvider(BaseLLMProvider):
 
         # Caso 3: Llamadas a herramientas emitidas por el modelo en ese turno
         for tc in message.tool_calls:
-            steps.append(
-                {
-                    "type": "function_call",
-                    "id": tc.id,
-                    "name": tc.name,
-                    "arguments": tc.args,
-                }
-            )
+            call_step = {
+                "type": "function_call",
+                "id": tc.id,
+                "name": tc.name,
+                "arguments": tc.args,
+            }
+            steps.append(call_step)
 
         return steps
 
@@ -161,6 +164,7 @@ class GeminiProvider(BaseLLMProvider):
                         text_parts.append(block.get("text", ""))
 
             elif step_type == "function_call":
+                print("[DEBUG Gemini steps]", data.get("steps", []))  # Quitar luego
                 tool_calls.append(
                     ToolCall(
                         id=step["id"],
@@ -173,6 +177,7 @@ class GeminiProvider(BaseLLMProvider):
             role=Role.ASSISTANT,
             content="".join(text_parts),
             tool_calls=tool_calls,
+            raw_steps=data.get("steps", []),
         )
 
     async def generate(self, messages: list[Message], tools=None) -> Message:

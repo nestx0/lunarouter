@@ -1,3 +1,4 @@
+import hashlib
 import time
 
 from src.dataObjects.message import Message, Role, ToolCall
@@ -11,7 +12,7 @@ from src.exceptions.ownexceptions import (
 from src.memory.history import ConversationHistory
 from src.router.router import LLMRouter
 
-MAX_TOOL_RESULT_CHARS = 15_000
+MAX_TOOL_RESULT_CHARS = 4_000
 
 
 class Harness:
@@ -56,6 +57,7 @@ class Harness:
         tool_specs = list(self.tools.values())
 
         providers = await self.router.plan(working_messages)
+        paginas_vistas: dict[str, str] = {}
 
         for _ in range(self.max_steps):
             try:
@@ -101,6 +103,18 @@ class Harness:
 
             for tc in response.tool_calls:
                 result = self._run_tool(tc)
+                if tc.name == "leer_web" and not result.startswith(
+                    ("Error", "No se pudo")
+                ):
+                    huella = hashlib.sha256(result.encode("utf-8")).hexdigest() # Para ahorrar memoria
+                    url_actual = str(tc.args.get("url", ""))
+                    if huella in paginas_vistas:
+                        result = (
+                            f"Contenido idéntico al que ya leíste en {paginas_vistas[huella]}. "
+                            "No repitas esta lectura; usa otro offset o cambia de fuente."
+                        )
+                    else:
+                        paginas_vistas[huella] = url_actual
                 working_messages.append(
                     Message(role=Role.TOOL, content=result, tool_id=tc.id)
                 )

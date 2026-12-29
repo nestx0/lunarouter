@@ -21,7 +21,8 @@ ROUTER_SYSTEM_PROMPT = (
     "Clasifica la petición del usuario según su dificultad. "
     "Responde únicamente con 'SIMPLE' (preguntas directas, resúmenes cortos, "
     "tareas mecánicas) o 'COMPLEX' (razonamiento profundo, código complejo, "
-    "análisis largo). No añadas explicaciones."
+    "análisis largo). No añadas explicaciones. Di COMPLEX cuando sea realmente "
+    "necesario, para la mayoria de cosas usa SIMPLE"
 )
 
 
@@ -62,7 +63,7 @@ class LLMRouter(BaseLLMProvider):
         return has_image, has_audio_or_pdf
 
     async def _is_complex(self, messages: list[Message]) -> bool:
-        if len(messages) > 12:
+        if len(messages) > 6:
             return True
 
         # Cogemos solo el último mensaje del usuario para clasificarlo
@@ -139,7 +140,7 @@ class LLMRouter(BaseLLMProvider):
                     last_error = exc
                     if attempt < self.max_retries:
                         print(f"[ROUTER] Hubo un error, reintentando. Error: {exc}")
-                        await asyncio.sleep(30)
+                        await asyncio.sleep(60)
                         continue
                     print(f"Poniendo a {provider.name} en cooldown...")
                     self._mark_cooldown(provider)

@@ -11,19 +11,36 @@ class ListManager:
     fast_text = OpenAIProvider(ModelName.GROQ_FAST_TEXT)
     gemini = GeminiProvider()
     deepseek = DeepSeekProvider()
+    nvidia_super = OpenAIProvider(ModelName.NVIDIA_SUPER, timeout=250.0)
 
+    # nvidia_ultra = OpenAIProvider(ModelName.NVIDIA_ULTRA, timeout=120.0)
+    # El ultra no funicona por ahora
     @classmethod
     def getComplexList(cls):
-        return [cls.gemini, cls.fast_text, cls.fast, cls.deepseek]
+        return [
+            cls.nvidia_super,
+            # cls.nvidia_ultra,
+            cls.gemini,
+            cls.fast_text,
+            cls.fast,
+            cls.deepseek,
+        ]
 
     @classmethod
     def getMultimodalComplexList(cls):
-        return [cls.gemini, cls.fast]
+        return [cls.gemini, cls.nvidia_super, cls.fast]
 
     @classmethod
     def getSimpleList(cls):
-        return [cls.fast_text, cls.fast, cls.gemini, cls.deepseek]
+        return [
+            cls.nvidia_super,
+            # cls.nvidia_ultra,
+            cls.fast_text,
+            cls.fast,
+            cls.gemini,
+            cls.deepseek,
+        ]
 
     @classmethod
     def getMultimodalSimpleList(cls):
-        return [cls.fast, cls.gemini]
+        return [cls.nvidia_super, cls.fast, cls.gemini]

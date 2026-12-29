@@ -1,4 +1,6 @@
+import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -7,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 from ddgs import DDGS  # Para la busqueda en internet
 
 
@@ -119,8 +122,57 @@ def ejecutar_bash(script: str, timeout: int = 10) -> str:
     return salida
 
 
+def leer_web(url: str, max_chars: int = 6000, offset: int = 0) -> str:
+    """Descarga el contenido en texto plano de una URL (truncado)."""
+    if not url.startswith(("http://", "https://")):
+        return "Error: la URL debe empezar por http:// o https://."
+
+    try:
+        resp = httpx.get(
+            url,
+            follow_redirects=True,
+            timeout=10.0,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        return f"No se pudo leer la URL: {exc}"
+
+    texto = resp.text
+    if "html" in resp.headers.get("content-type", "").lower():
+        texto = re.sub(r"(?is)<!--.*?-->", " ", texto)
+        texto = re.sub(
+            r"(?is)<(script|style|nav|header|footer|aside|svg|noscript)\b.*?>.*?</\1>",
+            " ",
+            texto,
+        )
+        texto = re.sub(r"<[^>]+>", " ", texto)
+        texto = html.unescape(texto)
+        texto = re.sub(r"\s+", " ", texto)
+
+    texto = texto.strip()
+    total = len(texto)
+
+    offset = max(offset, 0)
+    if offset >= total:
+        return f"Offset ({offset}) fuera de rango: el documento solo tiene {total} caracteres."
+
+    fin = min(offset + max_chars, total)
+    trozo = texto[offset:fin]
+
+    if fin < total:
+        trozo += (
+            f"\n...[recortado: chars {offset}-{fin} de {total}. "
+            f"Llama de nuevo con offset={fin} para leer más]"
+        )
+    return trozo
+
+
 def buscar_internet(query: str, max_results: int = 5) -> str:
-    resultados = list(DDGS().text(query, max_results=max_results))
+    try:
+        resultados = list(DDGS().text(query, max_results=max_results))
+    except Exception:
+        return f"No se han encontrado resultados para: {query}"
 
     if not resultados:
         return f"No se encontraron resultados para: {query}"
@@ -231,5 +283,27 @@ TOOLS: dict[str, Tool] = {
             "required": ["script"],
         },
         func=ejecutar_bash,
+    ),
+    "leer_web": Tool(
+        name="leer_web",
+        description=(
+            "Devuelve el texto plano de una URL (truncado). "
+            "Para READMEs de GitHub usa raw.githubusercontent.com/<usuario>/<repo>/HEAD/README.md."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL completa (http:// o https://).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Carácter desde el que empezar a leer (por defecto 0).",
+                },
+            },
+            "required": ["url"],
+        },
+        func=leer_web,
     ),
 }

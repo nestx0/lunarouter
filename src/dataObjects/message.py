@@ -43,6 +43,7 @@ class Message:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_id: str | None = None
     attachments: list[Attachment] = field(default_factory=list)
+    raw_steps: list[dict] | None = None
 
     # Probablemente cambiar esto por tokens
     @property

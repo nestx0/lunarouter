@@ -32,6 +32,8 @@ class ModelName(str, Enum):
     SAMBA_FALLBACK = "GLM-5.3"
     # Alternativa multimodal en SambaNova (texto, imagen, vídeo)
     SAMBA_FALLBACK_MULTIMODAL = "MiniMax-M3.1-Flash"
+    NVIDIA_SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    NVIDIA_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
 
 
 # Configuración de cada modelo
@@ -61,6 +63,16 @@ MODEL_CONFIG: dict[ModelName, dict[str, Any]] = {
         "api_key_env": "SAMBANOVA_API_KEY",
         "supports_vision": True,
     },
+    ModelName.NVIDIA_SUPER: {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "api_key_env": "NVIDIA_API_KEY",
+        "supports_vision": True,
+    },
+    ModelName.NVIDIA_ULTRA: {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "api_key_env": "NVIDIA_API_KEY",
+        "supports_vision": False,
+    },
 }
 
 
@@ -82,6 +94,7 @@ class OpenAIProvider(BaseLLMProvider):
         temperature: float | None = 0.4,
         max_completion_tokens: int = 16384,
         reasoning_effort: str | None = None,
+        timeout: float = 60.0,
     ) -> None:
         self.model = ModelName(model)
         self._config = MODEL_CONFIG[self.model]
@@ -102,6 +115,7 @@ class OpenAIProvider(BaseLLMProvider):
         self.reasoning_effort = reasoning_effort
 
         self.name = self.model.name
+        self.timeout = timeout
 
     def _format_tools(self, tools: list[Tool]):
         return [
@@ -288,7 +302,7 @@ class OpenAIProvider(BaseLLMProvider):
         if self.reasoning_effort is not None:
             payload["reasoning_effort"] = self.reasoning_effort
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
             try:
                 response = await client.post(
                     self.url, headers=self.headers, json=payload
@@ -325,6 +339,8 @@ class OpenAIProvider(BaseLLMProvider):
                 raise ProviderUnavailableError(
                     f"Proveedor no disponible ({status}): {response.text}"
                 )
+            if status == 413:
+                raise ContextWindowExceededError(response.text)
 
             raise BadRequestError(f"Error HTTP {status}: {response.text}")
 
