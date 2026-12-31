@@ -1,5 +1,8 @@
+import asyncio
 import hashlib
+import logging
 import time
+from collections.abc import Callable
 
 from src.dataObjects.message import Message, Role, ToolCall
 from src.dataObjects.tools import TOOLS, Tool
@@ -12,7 +15,8 @@ from src.exceptions.ownexceptions import (
 from src.memory.history import ConversationHistory
 from src.router.router import LLMRouter
 
-MAX_TOOL_RESULT_CHARS = 4_000
+logger = logging.getLogger(__name__)
+MAX_TOOL_RESULT_CHARS = 5_000
 
 
 class Harness:
@@ -20,7 +24,8 @@ class Harness:
         self,
         router: LLMRouter,
         tools: dict[str, Tool] | None = None,
-        max_steps: int = 20,
+        max_steps: int = 150,
+        emit: Callable[[dict], None] | None = None,
     ) -> None:
         self.router = router
         self.tools = tools if tools is not None else TOOLS
@@ -28,6 +33,16 @@ class Harness:
         self.history = ConversationHistory()
         self.last_message = time.monotonic()
         self.erase_threshold = 30 * 60
+        self._emit_cb: Callable[[dict], None] = emit or (lambda _event: None)
+        if emit is not None:
+            self.router.set_emit(emit)
+
+    def set_emit(self, emit: Callable[[dict], None] | None) -> None:
+        self._emit_cb = emit or (lambda _event: None)
+        self.router.set_emit(self._emit_cb)
+
+    def _emit(self, kind: str, text: str) -> None:
+        self._emit_cb({"kind": kind, "text": text})
 
     def _run_tool(self, tc: ToolCall) -> str:
         tool = self.tools.get(tc.name)
@@ -65,7 +80,8 @@ class Harness:
                     working_messages, tool_specs, providers
                 )
             except NoMoreProvidersError as exc:
-                print(f"[Harness] {exc}")
+                logger.error("[Harness] %s", exc)
+                self._emit("error", "Sin proveedores disponibles.")
                 if isinstance(exc.__cause__, ContextWindowExceededError):
                     return Message(
                         role=Role.ASSISTANT,
@@ -102,11 +118,14 @@ class Harness:
                 return response
 
             for tc in response.tool_calls:
-                result = self._run_tool(tc)
+                self._emit("tool_call", f"{tc.name}({tc.args})")
+                result = await asyncio.to_thread(self._run_tool, tc)
                 if tc.name == "leer_web" and not result.startswith(
                     ("Error", "No se pudo")
                 ):
-                    huella = hashlib.sha256(result.encode("utf-8")).hexdigest() # Para ahorrar memoria
+                    huella = hashlib.sha256(
+                        result.encode("utf-8")
+                    ).hexdigest()  # Para ahorrar memoria
                     url_actual = str(tc.args.get("url", ""))
                     if huella in paginas_vistas:
                         result = (
@@ -115,6 +134,7 @@ class Harness:
                         )
                     else:
                         paginas_vistas[huella] = url_actual
+                self._emit("tool_result", result)
                 working_messages.append(
                     Message(role=Role.TOOL, content=result, tool_id=tc.id)
                 )

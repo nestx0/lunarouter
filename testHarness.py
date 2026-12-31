@@ -52,7 +52,7 @@ async def run_case(
 
 async def main() -> None:
     router = LLMRouter(max_retries=1, cooldown=20)
-    harness = Harness(router=router, tools=TOOLS, max_steps=20)
+    harness = Harness(router=router, tools=TOOLS, max_steps=60)
 
     # Trazado ligero de _run_tool sin modificar la clase Harness
     llamadas_turno: list[str] = []

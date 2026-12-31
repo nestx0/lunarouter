@@ -1,3 +1,4 @@
+import logging
 import os
 
 import httpx
@@ -17,6 +18,7 @@ from src.exceptions.ownexceptions import (
 from src.providers.baseprovider import BaseLLMProvider
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 # El error 400 es el que pasa cuando no se hace una request buena
 # Si el status es incomplete, entonces significa que se ha quedado sin tokens para
@@ -164,7 +166,7 @@ class GeminiProvider(BaseLLMProvider):
                         text_parts.append(block.get("text", ""))
 
             elif step_type == "function_call":
-                print("[DEBUG Gemini steps]", data.get("steps", []))  # Quitar luego
+                logger.debug("[DEBUG Gemini steps] %s", data.get("steps", []))
                 tool_calls.append(
                     ToolCall(
                         id=step["id"],
@@ -205,7 +207,11 @@ class GeminiProvider(BaseLLMProvider):
                 ) from exc
 
         if response.is_error:
-            print("Detalle del error de Gemini", response.text)
+            logger.error(
+                "Detalle del error de Gemini (%s): %s",
+                response.status_code,
+                response.text,
+            )
             status = response.status_code
 
             if status == 400:

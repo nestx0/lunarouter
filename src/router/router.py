@@ -1,5 +1,7 @@
 import asyncio
+import logging
 import time
+from collections.abc import Callable
 
 from src.dataObjects.listmanager import ListManager
 from src.dataObjects.message import Message, Role
@@ -17,6 +19,8 @@ from src.exceptions.ownexceptions import (
 )
 from src.providers.baseprovider import BaseLLMProvider
 
+logger = logging.getLogger(__name__)
+
 ROUTER_SYSTEM_PROMPT = (
     "Clasifica la petición del usuario según su dificultad. "
     "Responde únicamente con 'SIMPLE' (preguntas directas, resúmenes cortos, "
@@ -32,10 +36,22 @@ class LLMRouter(BaseLLMProvider):
     y salta al siguiente si alguno falla.
     """
 
-    def __init__(self, max_retries: int = 1, cooldown: int = 20) -> None:
+    def __init__(
+        self,
+        max_retries: int = 1,
+        cooldown: int = 20,
+        emit: Callable[[dict], None] | None = None,
+    ) -> None:
         self.max_retries = max_retries
         self.cooldown = cooldown
         self._cooldowns: dict[BaseLLMProvider, float] = {}
+        self._emit_cb: Callable[[dict], None] = emit or (lambda _event: None)
+
+    def set_emit(self, emit: Callable[[dict], None] | None) -> None:
+        self._emit_cb = emit or (lambda _event: None)
+
+    def _emit(self, kind: str, text: str) -> None:
+        self._emit_cb({"kind": kind, "text": text})
 
     def _is_in_cooldown(self, provider: BaseLLMProvider) -> bool:
         return time.monotonic() < self._cooldowns.get(provider, 0.0)
@@ -94,20 +110,20 @@ class LLMRouter(BaseLLMProvider):
         self, is_complex: bool, has_image: bool, has_audio_or_pdf: bool
     ) -> list[BaseLLMProvider]:
         if has_audio_or_pdf:
-            print("Seleccionando Gemini...")
+            self._emit("status", "Seleccionando Gemini...")
             return [ListManager.gemini]
 
         if has_image:
             if is_complex:
-                print("Seleccionando orden de tarea compleja multimodal")
+                self._emit("status", "Seleccionando orden de tarea compleja multimodal")
                 return ListManager.getMultimodalComplexList()
-            print("Seleccionando orden de tarea simple multimodal")
+            self._emit("status", "Seleccionando orden de tarea simple multimodal")
             return ListManager.getMultimodalSimpleList()
 
         if is_complex:
-            print("Seleccionando orden de tarea compleja")
+            self._emit("status", "Seleccionando orden de tarea compleja")
             return ListManager.getComplexList()
-        print("Seleccionando orden de tarea simple")
+        self._emit("status", "Seleccionando orden de tarea simple")
         return ListManager.getSimpleList()
 
     async def _call_with_fallback(
@@ -119,9 +135,9 @@ class LLMRouter(BaseLLMProvider):
         last_error: LunaError | None = None
 
         for provider in providers:
-            print(f"Usando {provider.name}")
+            self._emit("status", f"Usando {provider.name}")
             if self._is_in_cooldown(provider):
-                print(f"{provider.name} esta en cooldown")
+                self._emit("status", f"{provider.name} está en cooldown")
                 continue
 
             for attempt in range(self.max_retries + 1):
@@ -130,8 +146,14 @@ class LLMRouter(BaseLLMProvider):
 
                 except TimeoutException as exc:
                     last_error = exc
-                    print(
-                        f"[ROUTER] {provider.name} dio timeout ({exc}). Poniendo en cooldown..."
+                    logger.warning(
+                        "[ROUTER] %s dio timeout (%s). Poniendo en cooldown...",
+                        provider.name,
+                        exc,
+                    )
+                    self._emit(
+                        "error",
+                        f"[ROUTER] {provider.name} dio timeout. Poniendo en cooldown...",
                     )
                     self._mark_cooldown(provider)
                     break
@@ -139,16 +161,37 @@ class LLMRouter(BaseLLMProvider):
                 except ProviderUnavailableError as exc:
                     last_error = exc
                     if attempt < self.max_retries:
-                        print(f"[ROUTER] Hubo un error, reintentando. Error: {exc}")
+                        logger.warning(
+                            "[ROUTER] Hubo un error en %s, reintentando. Error: %s",
+                            provider.name,
+                            exc,
+                        )
+                        self._emit(
+                            "error",
+                            f"[ROUTER] Error en {provider.name}, reintentando en 60s...",
+                        )
                         await asyncio.sleep(60)
                         continue
-                    print(f"Poniendo a {provider.name} en cooldown...")
+                    logger.warning(
+                        "[ROUTER] %s no disponible (%s). Poniendo en cooldown...",
+                        provider.name,
+                        exc,
+                    )
+                    self._emit("error", f"Poniendo a {provider.name} en cooldown...")
                     self._mark_cooldown(provider)
                     break
 
                 except AuthError as exc:
                     last_error = exc
-                    print(f"Poniendo a {provider.name} en cooldown...")
+                    logger.error(
+                        "[ROUTER] Error de autenticación en %s: %s",
+                        provider.name,
+                        exc,
+                    )
+                    self._emit(
+                        "error",
+                        f"Error de autenticación en {provider.name}. Poniendo en cooldown...",
+                    )
                     self._mark_cooldown(provider)
                     break
 
@@ -178,7 +221,7 @@ class LLMRouter(BaseLLMProvider):
     ) -> list[BaseLLMProvider]:  # Para que no se llame varias veces al seleccionador
         has_image, has_audio_or_pdf = self._analyze_attachments(messages)
         if has_audio_or_pdf:
-            print("Se han detectado audios o pdfs")
+            self._emit("status", "Se han detectado audios o pdfs")
             return self._select_providers(False, has_image, True)
 
         is_complex = await self._is_complex(messages)

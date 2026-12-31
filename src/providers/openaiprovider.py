@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from enum import Enum
 from typing import Any
@@ -21,6 +22,7 @@ from src.exceptions.ownexceptions import (
 from src.providers.baseprovider import BaseLLMProvider
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 
 class ModelName(str, Enum):
@@ -317,7 +319,12 @@ class OpenAIProvider(BaseLLMProvider):
                 ) from exc
 
         if response.is_error:
-            print(f"Detalle del error de {self.model.value}:", response.text)
+            logger.error(
+                "Detalle del error de %s (%s): %s",
+                self.model.value,
+                response.status_code,
+                response.text,
+            )
             status = response.status_code
 
             if status == 400:
